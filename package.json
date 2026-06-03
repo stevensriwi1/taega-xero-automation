@@ -1,0 +1,22 @@
+{
+  "name": "taega-xero-sync",
+  "version": "1.0.0",
+  "description": "Syncs Richmond clinic invoices from Xero CBD to Xero Richmond",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "sync": "node src/sync.js",
+    "setup": "node scripts/oauth-setup.js",
+    "test-connection": "node scripts/test-connection.js",
+    "test-dry": "DRY_RUN=true node src/sync.js"
+  },
+  "dependencies": {
+    "axios": "^1.7.0",
+    "dotenv": "^16.4.0",
+    "express": "^4.19.0",
+    "googleapis": "^144.0.0"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}
