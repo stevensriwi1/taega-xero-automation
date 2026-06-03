@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>TAEGA Xero Sync</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: #f0f2f5;
+      display: flex;
+      justify-content: center;
+      padding: 48px 20px;
+      min-height: 100vh;
+    }
+    .card {
+      background: white;
+      border-radius: 12px;
+      padding: 36px;
+      width: 100%;
+      max-width: 700px;
+      box-shadow: 0 1px 4px rgba(0,0,0,0.1), 0 4px 16px rgba(0,0,0,0.06);
+      height: fit-content;
+    }
+    h1 { font-size: 1.35rem; color: #111; }
+    .subtitle { color: #888; font-size: 0.85rem; margin-top: 4px; margin-bottom: 28px; }
+    .info-bar {
+      background: #f8f9fb;
+      border: 1px solid #e8eaed;
+      border-radius: 8px;
+      padding: 11px 14px;
+      font-size: 0.82rem;
+      color: #555;
+      margin-bottom: 24px;
+    }
+    .controls {
+      display: flex;
+      align-items: center;
+      gap: 20px;
+      margin-bottom: 18px;
+    }
+    #runBtn {
+      background: #1d4ed8;
+      color: white;
+      border: none;
+      border-radius: 8px;
+      padding: 11px 22px;
+      font-size: 0.95rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s;
+      white-space: nowrap;
+    }
+    #runBtn:hover:not(:disabled) { background: #1e40af; }
+    #runBtn:disabled { background: #93c5fd; cursor: not-allowed; }
+    .dry-label {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 0.855rem;
+      color: #555;
+      cursor: pointer;
+      user-select: none;
+    }
+    input[type="checkbox"] { width: 15px; height: 15px; accent-color: #1d4ed8; cursor: pointer; }
+    .status-line {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 0.78rem;
+      color: #999;
+      margin-bottom: 8px;
+    }
+    .dot {
+      width: 8px; height: 8px;
+      border-radius: 50%;
+      flex-shrink: 0;
+      background: #d1d5db;
+    }
+    .dot.running { background: #f59e0b; animation: blink 1s infinite; }
+    .dot.ok { background: #22c55e; }
+    .dot.err { background: #ef4444; }
+    @keyframes blink { 0%,100%{opacity:1} 50%{opacity:.3} }
+    .log {
+      background: #0f172a;
+      border-radius: 8px;
+      padding: 14px 16px;
+      min-height: 220px;
+      max-height: 460px;
+      overflow-y: auto;
+      font-family: 'SF Mono', 'Fira Code', 'Consolas', monospace;
+      font-size: 0.78rem;
+      line-height: 1.65;
+      color: #94a3b8;
+    }
+    .log .muted  { color: #475569; }
+    .log .ok     { color: #4ade80; }
+    .log .warn   { color: #fbbf24; }
+    .log .err    { color: #f87171; }
+    .log .dry    { color: #60a5fa; }
+  </style>
+</head>
+<body>
+<div class="card">
+  <h1>TAEGA Xero Sync</h1>
+  <p class="subtitle">Transfers Richmond invoices — Xero CBD → Xero Richmond</p>
+
+  <div class="info-bar" id="lastRunBar">Loading...</div>
+
+  <div class="controls">
+    <button id="runBtn">Run Sync Now</button>
+    <label class="dry-label">
+      <input type="checkbox" id="dryRun"> Dry run (preview, no writes)
+    </label>
+  </div>
+
+  <div class="status-line">
+    <span class="dot" id="dot"></span>
+    <span id="statusText">Ready</span>
+  </div>
+  <div class="log" id="log"><span class="muted">Click "Run Sync Now" to start...</span></div>
+</div>
+
+<script>
+  const runBtn = document.getElementById('runBtn');
+  const dryRunCb = document.getElementById('dryRun');
+  const logEl = document.getElementById('log');
+  const dot = document.getElementById('dot');
+  const statusText = document.getElementById('statusText');
+  const lastRunBar = document.getElementById('lastRunBar');
+
+  function setStatus(state, text) {
+    dot.className = 'dot ' + (state === 'running' ? 'running' : state === 'ok' ? 'ok' : state === 'err' ? 'err' : '');
+    statusText.textContent = text;
+  }
+
+  function appendLog(text, cls) {
+    if (!cls) {
+      if (text.includes('[DRY RUN]')) cls = 'dry';
+      else if (text.includes('✗') || text.includes('ERROR') || text.includes('FAILED')) cls = 'err';
+      else if (text.includes('⚠') || text.includes('MANUAL REVIEW')) cls = 'warn';
+      else if (text.includes('✓') || /complete|Done\./i.test(text)) cls = 'ok';
+    }
+    const el = document.createElement('div');
+    if (cls) el.className = cls;
+    el.textContent = text;
+    logEl.appendChild(el);
+    logEl.scrollTop = logEl.scrollHeight;
+  }
+
+  async function loadLastRun() {
+    try {
+      const r = await fetch('/last-run');
+      const d = await r.json();
+      if (d) {
+        const when = new Date(d.lastRun).toLocaleString('en-AU', { dateStyle: 'medium', timeStyle: 'short' });
+        lastRunBar.innerHTML = `Last sync: <strong>${when}</strong> &nbsp;·&nbsp; ${d.invoicesProcessed ?? 0} processed &nbsp;·&nbsp; ${d.invoicesFailed ?? 0} errors`;
+      } else {
+        lastRunBar.textContent = 'No previous sync recorded';
+      }
+    } catch {
+      lastRunBar.textContent = 'Could not load last run info';
+    }
+  }
+
+  runBtn.addEventListener('click', () => {
+    runBtn.disabled = true;
+    logEl.innerHTML = '';
+    setStatus('running', dryRunCb.checked ? 'Running dry run...' : 'Syncing...');
+
+    const src = new EventSource('/run-sync?dryRun=' + dryRunCb.checked);
+
+    src.addEventListener('log', e => appendLog(JSON.parse(e.data).message));
+
+    src.addEventListener('done', e => {
+      const r = JSON.parse(e.data);
+      appendLog(`\nDone. Processed: ${r.processed}, Skipped: ${r.skipped}, Errors: ${r.errors}`,
+        r.errors ? 'warn' : 'ok');
+      src.close();
+      runBtn.disabled = false;
+      setStatus(r.errors ? 'err' : 'ok',
+        r.errors ? `Finished with ${r.errors} error(s) — check log` : 'Sync complete');
+      loadLastRun();
+    });
+
+    src.addEventListener('error', e => {
+      let msg = 'Unknown error';
+      try { msg = JSON.parse(e.data).message; } catch {}
+      appendLog('ERROR: ' + msg, 'err');
+      src.close();
+      runBtn.disabled = false;
+      setStatus('err', 'Error — check log');
+    });
+
+    src.onerror = () => {
+      if (src.readyState === EventSource.CLOSED) return;
+      appendLog('Connection lost', 'err');
+      src.close();
+      runBtn.disabled = false;
+      setStatus('err', 'Connection lost');
+    };
+  });
+
+  loadLastRun();
+</script>
+</body>
+</html>
