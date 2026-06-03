@@ -16,23 +16,28 @@ async function refreshAccessToken(account) {
   params.append('grant_type', 'refresh_token');
   params.append('refresh_token', refreshToken);
 
-  const resp = await axios.post(
-    'https://identity.xero.com/connect/token',
-    params.toString(),
-    {
-      auth: { username: clientId, password: clientSecret },
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+  try {
+    const resp = await axios.post(
+      'https://identity.xero.com/connect/token',
+      params.toString(),
+      {
+        auth: { username: clientId, password: clientSecret },
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      }
+    );
+
+    tokenCache[account].accessToken = resp.data.access_token;
+    tokenCache[account].expiresAt = Date.now() + (resp.data.expires_in - 60) * 1000;
+
+    if (resp.data.refresh_token) {
+      process.env[`XERO_${account}_REFRESH_TOKEN`] = resp.data.refresh_token;
     }
-  );
 
-  tokenCache[account].accessToken = resp.data.access_token;
-  tokenCache[account].expiresAt = Date.now() + (resp.data.expires_in - 60) * 1000;
-
-  if (resp.data.refresh_token) {
-    process.env[`XERO_${account}_REFRESH_TOKEN`] = resp.data.refresh_token;
+    return tokenCache[account].accessToken;
+  } catch (err) {
+    const body = err.response?.data ? JSON.stringify(err.response.data) : err.message;
+    throw new Error(`Xero ${account} token refresh failed (HTTP ${err.response?.status}): ${body}`);
   }
-
-  return tokenCache[account].accessToken;
 }
 
 async function getAccessToken(account) {
@@ -64,11 +69,16 @@ async function xeroRequest(account, method, path, body = null) {
     return resp.data;
   } catch (err) {
     if (err.response?.status === 401) {
-      // Force token refresh and retry once
+      // API returned 401 — force token refresh and retry once
       tokenCache[account].expiresAt = 0;
-      const token = await getAccessToken(account);
-      const resp = await makeRequest(token);
-      return resp.data;
+      try {
+        const token = await getAccessToken(account);
+        const resp = await makeRequest(token);
+        return resp.data;
+      } catch (retryErr) {
+        const detail = retryErr.response?.data ? JSON.stringify(retryErr.response.data) : retryErr.message;
+        throw new Error(`Xero ${account} ${method} ${path} (after token refresh): ${detail}`);
+      }
     }
 
     if (err.response?.status === 429) {

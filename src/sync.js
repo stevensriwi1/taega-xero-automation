@@ -46,11 +46,17 @@ async function runSync({ dryRun = false, log = console.log } = {}) {
   log(`Fetching invoices from Xero A since ${since.toISOString().split('T')[0]}...`);
 
   const where = encodeURIComponent(`Date>=${xeroDateFilter(since)}`);
-  const data = await xeroRequest('A', 'GET',
-    `Invoices?page=1&where=${where}&Statuses=AUTHORISED,PAID`
-  );
-
-  const invoices = data.Invoices || [];
+  const invoices = [];
+  let page = 1;
+  while (true) {
+    const data = await xeroRequest('A', 'GET',
+      `Invoices?page=${page}&where=${where}&Statuses=AUTHORISED,PAID`
+    );
+    const batch = data.Invoices || [];
+    invoices.push(...batch);
+    if (batch.length < 100) break;
+    page++;
+  }
   log(`Found ${invoices.length} invoice(s) in Xero A`);
 
   const richmond = invoices.filter(isRichmondInvoice);

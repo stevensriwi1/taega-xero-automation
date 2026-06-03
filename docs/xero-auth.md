@@ -127,9 +127,9 @@ When setting up the Xero app, request these OAuth scopes:
 
 ```
 openid profile email
-accounting.transactions
+accounting.invoices
+accounting.payments
 accounting.contacts
-accounting.settings.read
 offline_access
 ```
 

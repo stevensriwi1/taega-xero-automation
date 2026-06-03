@@ -117,10 +117,17 @@ Quick summary:
 
 ## Current Status
 
-- [ ] Project scaffolding
-- [ ] Xero OAuth setup (both accounts)
-- [ ] Core sync logic
-- [ ] Web UI
-- [ ] Google Sheets logging
-- [ ] Error handling + notifications
-- [ ] Dry run mode
+- [x] Project scaffolding
+- [x] Xero OAuth setup (both accounts) — both apps connected and verified
+- [x] Core sync logic — pagination, idempotency, contact sync, payment copy, void
+- [x] Web UI — single-button, live SSE log, dry run toggle, last sync info bar
+- [x] Error handling — per-invoice error isolation, rate limit retry, token refresh retry
+- [x] Dry run mode
+- [ ] Google Sheets logging — code done; needs GOOGLE_SERVICE_ACCOUNT_JSON in .env
+- [ ] Live sync tested end-to-end against real Richmond invoices
+
+## OAuth scopes in use
+
+`openid profile email accounting.invoices accounting.payments accounting.contacts offline_access`
+
+Xero A app: TAEGA Sync - CBD | Xero B app: TAEGA Sync - Richmond

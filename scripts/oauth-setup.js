@@ -11,7 +11,7 @@ const axios = require('axios');
 require('dotenv').config({ path: path.join(__dirname, '..', '.env') });
 
 const REDIRECT_URI = 'http://localhost:4000/callback';
-const SCOPES = 'openid profile email accounting.transactions accounting.contacts accounting.settings.read offline_access';
+const SCOPES = 'openid profile email accounting.invoices accounting.payments accounting.contacts offline_access';
 const ENV_PATH = path.join(__dirname, '..', '.env');
 
 function ask(question) {

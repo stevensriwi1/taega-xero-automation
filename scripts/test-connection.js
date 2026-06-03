@@ -1,24 +1,58 @@
 'use strict';
 
 require('dotenv').config({ path: require('path').join(__dirname, '..', '.env') });
-const { xeroRequest } = require('../src/xero-client');
+const axios = require('axios');
+const { getAccessToken, xeroRequest } = require('../src/xero-client');
 
-async function test(account, label) {
+async function checkAccount(account, label) {
+  console.log(`\n── Xero ${account} (${label}) ──`);
+
   try {
-    const data = await xeroRequest(account, 'GET', 'Organisation');
-    const name = data.Organisations?.[0]?.Name || '(unknown)';
-    console.log(`✓ Xero ${account} (${label}): Connected — ${name}`);
+    // Verify token + connections
+    const token = await getAccessToken(account);
+    const resp = await axios.get('https://api.xero.com/connections', {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+
+    const orgs = resp.data;
+    const matched = orgs.find(o => o.tenantId === process.env[`XERO_${account}_TENANT_ID`]);
+
+    if (!matched) {
+      const found = orgs.map(o => `${o.tenantName} (${o.tenantId})`).join(', ') || 'none';
+      console.error(`  ✗ Tenant ID mismatch. .env has: ${process.env[`XERO_${account}_TENANT_ID`]}, connected: ${found}`);
+      return false;
+    }
+    console.log(`  ✓ Connected to: ${matched.tenantName}`);
+
+    // Verify invoices scope
+    const inv = await xeroRequest(account, 'GET', 'Invoices?page=1&pageSize=1');
+    console.log(`  ✓ Invoices scope OK (${inv.Invoices?.length ?? 0} returned)`);
+
+    // Verify contacts scope
+    const con = await xeroRequest(account, 'GET', 'Contacts?pageSize=1');
+    console.log(`  ✓ Contacts scope OK (${con.Contacts?.length ?? 0} returned)`);
+
     return true;
   } catch (err) {
-    console.error(`✗ Xero ${account} (${label}): FAILED — ${err.message}`);
+    console.error(`  ✗ ${err.message}`);
     return false;
   }
 }
 
 async function main() {
-  console.log('Testing Xero connections...\n');
-  const [a, b] = await Promise.all([test('A', 'CBD'), test('B', 'Richmond')]);
-  if (!a || !b) process.exit(1);
+  console.log('Testing Xero connections...');
+  const [a, b] = await Promise.all([
+    checkAccount('A', 'CBD'),
+    checkAccount('B', 'Richmond'),
+  ]);
+
+  console.log('');
+  if (a && b) {
+    console.log('✓ Both accounts ready');
+  } else {
+    console.log('✗ One or more accounts failed — check errors above');
+    process.exit(1);
+  }
 }
 
 main();

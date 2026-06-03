@@ -8,16 +8,20 @@ let sheetsClient = null;
 async function getSheetsClient() {
   if (sheetsClient) return sheetsClient;
 
+  // Support inline JSON string (GOOGLE_SERVICE_ACCOUNT_JSON) or a file path (GOOGLE_SERVICE_ACCOUNT_KEY_FILE)
+  const inlineJson = process.env.GOOGLE_SERVICE_ACCOUNT_JSON;
   const keyFile = process.env.GOOGLE_SERVICE_ACCOUNT_KEY_FILE;
-  if (!keyFile || !fs.existsSync(keyFile)) {
-    throw new Error(`Google service account key not found at ${keyFile}. Set GOOGLE_SERVICE_ACCOUNT_KEY_FILE in .env`);
+
+  let authConfig;
+  if (inlineJson) {
+    authConfig = { credentials: JSON.parse(inlineJson), scopes: ['https://www.googleapis.com/auth/spreadsheets'] };
+  } else if (keyFile && fs.existsSync(keyFile)) {
+    authConfig = { keyFile, scopes: ['https://www.googleapis.com/auth/spreadsheets'] };
+  } else {
+    throw new Error('Set GOOGLE_SERVICE_ACCOUNT_JSON or GOOGLE_SERVICE_ACCOUNT_KEY_FILE in .env');
   }
 
-  const auth = new google.auth.GoogleAuth({
-    keyFile,
-    scopes: ['https://www.googleapis.com/auth/spreadsheets'],
-  });
-
+  const auth = new google.auth.GoogleAuth(authConfig);
   sheetsClient = google.sheets({ version: 'v4', auth });
   return sheetsClient;
 }
@@ -33,9 +37,9 @@ async function logRow({
   errorMessage = '',
   voidedAt = '',
 }) {
-  const sheetId = process.env.GOOGLE_SHEET_ID;
+  const sheetId = process.env.GOOGLE_SHEETS_ID || process.env.GOOGLE_SHEET_ID;
   if (!sheetId) {
-    console.warn('GOOGLE_SHEET_ID not set — skipping Sheets log');
+    console.warn('GOOGLE_SHEETS_ID not set — skipping Sheets log');
     return;
   }
 
