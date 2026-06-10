@@ -2,4 +2,5 @@ node_modules/
 .env
 google-credentials.json
 data/last-run.json
+data/sync-log.csv
 *.log

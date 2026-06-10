@@ -10,6 +10,7 @@ const app = express();
 const PORT = process.env.PORT || 4000;
 
 let syncInProgress = false;
+let cancelRequested = false;
 
 app.use(express.static(path.join(__dirname, 'public')));
 
@@ -39,20 +40,32 @@ app.get('/run-sync', async (req, res) => {
   }
 
   syncInProgress = true;
+  cancelRequested = false;
   const dryRun = req.query.dryRun === 'true';
 
   try {
     const result = await runSync({
       dryRun,
       log: msg => send('log', { message: msg }),
+      shouldCancel: () => cancelRequested,
     });
     send('done', result);
   } catch (err) {
     send('error', { message: err.message });
   } finally {
     syncInProgress = false;
+    cancelRequested = false;
     res.end();
   }
+});
+
+app.post('/cancel-sync', (req, res) => {
+  if (!syncInProgress) {
+    res.status(400).json({ message: 'No sync in progress' });
+    return;
+  }
+  cancelRequested = true;
+  res.json({ message: 'Cancellation requested' });
 });
 
 app.listen(PORT, () => {

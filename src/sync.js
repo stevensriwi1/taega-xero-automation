@@ -6,7 +6,7 @@ const { xeroRequest } = require('./xero-client');
 const { isRichmondInvoice, mapLineItems } = require('./invoice-processor');
 const { findOrCreateContact } = require('./contact-sync');
 const { copyPayments } = require('./payment-sync');
-const { logRow } = require('./sheets-logger');
+const { logRow } = require('./sync-logger');
 
 const LAST_RUN_FILE = path.join(__dirname, '..', 'data', 'last-run.json');
 const DELAY_MS = 500;
@@ -38,7 +38,7 @@ async function sleep(ms) {
   return new Promise(r => setTimeout(r, ms));
 }
 
-async function runSync({ dryRun = false, log = console.log } = {}) {
+async function runSync({ dryRun = false, log = console.log, shouldCancel = () => false } = {}) {
   const tag = dryRun ? '[DRY RUN] ' : '';
   log(`${tag}Starting sync...`);
 
@@ -48,7 +48,9 @@ async function runSync({ dryRun = false, log = console.log } = {}) {
   const where = encodeURIComponent(`Date>=${xeroDateFilter(since)}`);
   const invoices = [];
   let page = 1;
+  let cancelled = false;
   while (true) {
+    if (shouldCancel()) { cancelled = true; break; }
     const data = await xeroRequest('A', 'GET',
       `Invoices?page=${page}&where=${where}&Statuses=AUTHORISED,PAID`
     );
@@ -57,6 +59,12 @@ async function runSync({ dryRun = false, log = console.log } = {}) {
     if (batch.length < 100) break;
     page++;
   }
+
+  if (cancelled) {
+    log(`\n⏹ ${tag}Sync cancelled by user`);
+    return { processed: 0, skipped: 0, errors: 0, cancelled: true };
+  }
+
   log(`Found ${invoices.length} invoice(s) in Xero A`);
 
   const richmond = invoices.filter(isRichmondInvoice);
@@ -67,6 +75,8 @@ async function runSync({ dryRun = false, log = console.log } = {}) {
   let errors = 0;
 
   for (const invoice of richmond) {
+    if (shouldCancel()) { cancelled = true; break; }
+
     const num = invoice.InvoiceNumber;
     const customer = invoice.Contact?.Name || 'Unknown';
     const total = invoice.Total;
@@ -102,7 +112,7 @@ async function runSync({ dryRun = false, log = console.log } = {}) {
         Date: invoice.DateString,
         DueDate: invoice.DueDateString,
         Status: 'AUTHORISED',
-        LineAmountTypes: 'INCLUSIVE',
+        LineAmountTypes: 'Inclusive',
         CurrencyCode: 'AUD',
         LineItems: mapLineItems(invoice.LineItems),
       };
@@ -168,13 +178,23 @@ async function runSync({ dryRun = false, log = console.log } = {}) {
     }
   }
 
-  log(`\n${tag}Sync complete — processed: ${processed}, skipped: ${skipped}, errors: ${errors}`);
-
-  if (!dryRun) {
-    saveLastRun({ invoicesProcessed: processed, invoicesFailed: errors });
+  if (cancelled) {
+    log(`\n⏹ ${tag}Sync cancelled by user — processed: ${processed}, skipped: ${skipped}, errors: ${errors}`);
+  } else {
+    log(`\n${tag}Sync complete — processed: ${processed}, skipped: ${skipped}, errors: ${errors}`);
   }
 
-  return { processed, skipped, errors };
+  if (!dryRun) {
+    if (errors === 0 && !cancelled) {
+      saveLastRun({ invoicesProcessed: processed, invoicesFailed: errors });
+    } else if (cancelled) {
+      log(`  (last-run timestamp not advanced — sync was cancelled before completing)`);
+    } else {
+      log(`  (last-run timestamp not advanced — ${errors} invoice(s) need to be retried next run)`);
+    }
+  }
+
+  return { processed, skipped, errors, cancelled };
 }
 
 if (require.main === module) {

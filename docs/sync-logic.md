@@ -108,7 +108,7 @@ const newInvoice = {
   Date:            invoice.DateString,
   DueDate:         invoice.DueDateString,
   Status:          'AUTHORISED',
-  LineAmountTypes: 'INCLUSIVE',             // tax inclusive
+  LineAmountTypes: 'Inclusive',             // tax inclusive (Xero rejects all-caps 'INCLUSIVE')
   CurrencyCode:    'AUD',
   LineItems:       mapLineItems(invoice.LineItems)
 };

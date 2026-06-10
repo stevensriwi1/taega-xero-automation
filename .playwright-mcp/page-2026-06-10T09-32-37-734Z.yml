@@ -1,0 +1,20 @@
+- generic [ref=e2]:
+  - heading "TAEGA Xero Sync" [level=1] [ref=e3]
+  - paragraph [ref=e4]: Transfers Richmond invoices — Xero CBD → Xero Richmond
+  - generic [ref=e5]:
+    - text: "Last sync:"
+    - strong [ref=e6]: 5 June 2026, 7:26 pm
+    - text: · 0 processed · 8 errors
+  - generic [ref=e7]:
+    - button "Run Sync Now" [disabled] [ref=e8]
+    - button "Stop" [ref=e15] [cursor=pointer]
+    - generic [ref=e9] [cursor=pointer]:
+      - checkbox "Dry run (preview, no writes)" [checked] [ref=e10]
+      - text: Dry run (preview, no writes)
+  - generic [ref=e13]: Running dry run...
+  - generic [ref=e14]:
+    - generic [ref=e16]: "[DRY RUN] Starting sync..."
+    - generic [ref=e17]: Fetching invoices from Xero A since 2026-06-05...
+    - generic [ref=e18]: Found 73 invoice(s) in Xero A
+    - generic [ref=e19]: 8 Richmond invoice(s) to process
+    - generic [ref=e20]: "Processing #13062 — Rachel Su ($100)"

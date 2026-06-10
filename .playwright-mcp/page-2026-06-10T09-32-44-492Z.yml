@@ -1,0 +1,39 @@
+- generic [ref=e2]:
+  - heading "TAEGA Xero Sync" [level=1] [ref=e3]
+  - paragraph [ref=e4]: Transfers Richmond invoices — Xero CBD → Xero Richmond
+  - generic [ref=e5]:
+    - text: "Last sync:"
+    - strong [ref=e6]: 5 June 2026, 7:26 pm
+    - text: · 0 processed · 8 errors
+  - generic [ref=e7]:
+    - button "Run Sync Now" [disabled] [ref=e8]
+    - button "Stopping..." [disabled] [ref=e28]
+    - generic [ref=e9] [cursor=pointer]:
+      - checkbox "Dry run (preview, no writes)" [checked] [ref=e10]
+      - text: Dry run (preview, no writes)
+  - generic [ref=e13]: Stopping...
+  - generic [ref=e14]:
+    - generic [ref=e16]: "[DRY RUN] Starting sync..."
+    - generic [ref=e17]: Fetching invoices from Xero A since 2026-06-05...
+    - generic [ref=e18]: Found 73 invoice(s) in Xero A
+    - generic [ref=e19]: 8 Richmond invoice(s) to process
+    - generic [ref=e20]: "Processing #13062 — Rachel Su ($100)"
+    - generic [ref=e21]: "→ Contact: Rachel Su"
+    - generic [ref=e22]: "[DRY RUN] Would create invoice #13062 in Xero B ($100)"
+    - generic [ref=e23]: "[DRY RUN] Would copy payment $100 → account 100.4 (Cash Clearing)"
+    - generic [ref=e24]: "[DRY RUN] Would add reference note to Xero A invoice"
+    - generic [ref=e25]: "Processing #13058 — Sihong Yuan ($100)"
+    - generic [ref=e26]: "→ Contact: Sihong Yuan"
+    - generic [ref=e27]: "[DRY RUN] Would create invoice #13058 in Xero B ($100)"
+    - generic [ref=e29]: "[DRY RUN] Would copy payment $100 → account 100.4 (Cash Clearing)"
+    - generic [ref=e30]: "[DRY RUN] Would add reference note to Xero A invoice"
+    - generic [ref=e31]: "Processing #13060 — Fiona Wee ($100)"
+    - generic [ref=e32]: "→ Contact: Fiona Wee"
+    - generic [ref=e33]: "[DRY RUN] Would create invoice #13060 in Xero B ($100)"
+    - generic [ref=e34]: "[DRY RUN] Would copy payment $50 → account 100.5 (Credit Giveaway Clearing)"
+    - generic [ref=e35]: "[DRY RUN] Would copy payment $50 → account 100.4 (Cash Clearing)"
+    - generic [ref=e36]: "[DRY RUN] Would add reference note to Xero A invoice"
+    - generic [ref=e37]: "Processing #13065 — Press Tanasatitchai ($100)"
+    - generic [ref=e38]: ⏹ Cancellation requested — finishing current invoice...
+    - generic [ref=e39]: "→ Contact: Press Tanasatitchai"
+    - generic [ref=e40]: "[DRY RUN] Would create invoice #13065 in Xero B ($100)"

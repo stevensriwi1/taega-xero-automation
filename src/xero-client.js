@@ -1,11 +1,37 @@
 'use strict';
 
 const axios = require('axios');
+const fs = require('fs');
+const path = require('path');
+
+const ENV_PATH = path.join(__dirname, '..', '.env');
 
 const tokenCache = {
   A: { accessToken: null, expiresAt: 0 },
   B: { accessToken: null, expiresAt: 0 },
 };
+
+// Xero rotates refresh tokens on every use — the old one stops working immediately.
+// Persist the new one to .env so the next process start doesn't get "invalid_grant".
+function persistRefreshToken(account, refreshToken) {
+  let content;
+  try {
+    content = fs.readFileSync(ENV_PATH, 'utf8');
+  } catch {
+    return;
+  }
+
+  const key = `XERO_${account}_REFRESH_TOKEN`;
+  const re = new RegExp(`^${key}=.*$`, 'm');
+  const line = `${key}=${refreshToken}`;
+  if (re.test(content)) {
+    content = content.replace(re, line);
+  } else {
+    if (content && !content.endsWith('\n')) content += '\n';
+    content += line + '\n';
+  }
+  fs.writeFileSync(ENV_PATH, content);
+}
 
 async function refreshAccessToken(account) {
   const clientId = process.env[`XERO_${account}_CLIENT_ID`];
@@ -31,6 +57,7 @@ async function refreshAccessToken(account) {
 
     if (resp.data.refresh_token) {
       process.env[`XERO_${account}_REFRESH_TOKEN`] = resp.data.refresh_token;
+      persistRefreshToken(account, resp.data.refresh_token);
     }
 
     return tokenCache[account].accessToken;

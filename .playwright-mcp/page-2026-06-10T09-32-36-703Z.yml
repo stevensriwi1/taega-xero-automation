@@ -1,0 +1,14 @@
+- generic [ref=e2]:
+  - heading "TAEGA Xero Sync" [level=1] [ref=e3]
+  - paragraph [ref=e4]: Transfers Richmond invoices — Xero CBD → Xero Richmond
+  - generic [ref=e5]:
+    - text: "Last sync:"
+    - strong [ref=e6]: 5 June 2026, 7:26 pm
+    - text: · 0 processed · 8 errors
+  - generic [ref=e7]:
+    - button "Run Sync Now" [ref=e8] [cursor=pointer]
+    - generic [ref=e9] [cursor=pointer]:
+      - checkbox "Dry run (preview, no writes)" [checked] [active] [ref=e10]
+      - text: Dry run (preview, no writes)
+  - generic [ref=e13]: Ready
+  - generic [ref=e14]: Click "Run Sync Now" to start...

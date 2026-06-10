@@ -54,6 +54,20 @@
     }
     #runBtn:hover:not(:disabled) { background: #1e40af; }
     #runBtn:disabled { background: #93c5fd; cursor: not-allowed; }
+    #stopBtn {
+      background: #fff;
+      color: #dc2626;
+      border: 1px solid #dc2626;
+      border-radius: 8px;
+      padding: 11px 22px;
+      font-size: 0.95rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s;
+      white-space: nowrap;
+    }
+    #stopBtn:hover:not(:disabled) { background: #fef2f2; }
+    #stopBtn:disabled { color: #fca5a5; border-color: #fca5a5; cursor: not-allowed; }
     .dry-label {
       display: flex;
       align-items: center;
@@ -81,6 +95,7 @@
     .dot.running { background: #f59e0b; animation: blink 1s infinite; }
     .dot.ok { background: #22c55e; }
     .dot.err { background: #ef4444; }
+    .dot.warn { background: #f59e0b; }
     @keyframes blink { 0%,100%{opacity:1} 50%{opacity:.3} }
     .log {
       background: #0f172a;
@@ -110,6 +125,7 @@
 
   <div class="controls">
     <button id="runBtn">Run Sync Now</button>
+    <button id="stopBtn" style="display:none">Stop</button>
     <label class="dry-label">
       <input type="checkbox" id="dryRun"> Dry run (preview, no writes)
     </label>
@@ -124,6 +140,7 @@
 
 <script>
   const runBtn = document.getElementById('runBtn');
+  const stopBtn = document.getElementById('stopBtn');
   const dryRunCb = document.getElementById('dryRun');
   const logEl = document.getElementById('log');
   const dot = document.getElementById('dot');
@@ -131,7 +148,7 @@
   const lastRunBar = document.getElementById('lastRunBar');
 
   function setStatus(state, text) {
-    dot.className = 'dot ' + (state === 'running' ? 'running' : state === 'ok' ? 'ok' : state === 'err' ? 'err' : '');
+    dot.className = 'dot ' + (state === 'running' ? 'running' : state === 'ok' ? 'ok' : state === 'err' ? 'err' : state === 'warn' ? 'warn' : '');
     statusText.textContent = text;
   }
 
@@ -164,8 +181,18 @@
     }
   }
 
+  function syncFinished() {
+    runBtn.disabled = false;
+    stopBtn.style.display = 'none';
+    stopBtn.disabled = false;
+    stopBtn.textContent = 'Stop';
+  }
+
   runBtn.addEventListener('click', () => {
     runBtn.disabled = true;
+    stopBtn.style.display = '';
+    stopBtn.disabled = false;
+    stopBtn.textContent = 'Stop';
     logEl.innerHTML = '';
     setStatus('running', dryRunCb.checked ? 'Running dry run...' : 'Syncing...');
 
@@ -175,11 +202,16 @@
 
     src.addEventListener('done', e => {
       const r = JSON.parse(e.data);
-      appendLog(`\nDone. Processed: ${r.processed}, Skipped: ${r.skipped}, Errors: ${r.errors}`,
-        r.errors ? 'warn' : 'ok');
+      if (r.cancelled) {
+        appendLog(`\nCancelled. Processed: ${r.processed}, Skipped: ${r.skipped}, Errors: ${r.errors}`, 'warn');
+      } else {
+        appendLog(`\nDone. Processed: ${r.processed}, Skipped: ${r.skipped}, Errors: ${r.errors}`,
+          r.errors ? 'warn' : 'ok');
+      }
       src.close();
-      runBtn.disabled = false;
-      setStatus(r.errors ? 'err' : 'ok',
+      syncFinished();
+      setStatus(r.cancelled ? 'warn' : r.errors ? 'err' : 'ok',
+        r.cancelled ? 'Sync cancelled' :
         r.errors ? `Finished with ${r.errors} error(s) — check log` : 'Sync complete');
       loadLastRun();
     });
@@ -189,7 +221,7 @@
       try { msg = JSON.parse(e.data).message; } catch {}
       appendLog('ERROR: ' + msg, 'err');
       src.close();
-      runBtn.disabled = false;
+      syncFinished();
       setStatus('err', 'Error — check log');
     });
 
@@ -197,9 +229,23 @@
       if (src.readyState === EventSource.CLOSED) return;
       appendLog('Connection lost', 'err');
       src.close();
-      runBtn.disabled = false;
+      syncFinished();
       setStatus('err', 'Connection lost');
     };
+  });
+
+  stopBtn.addEventListener('click', async () => {
+    stopBtn.disabled = true;
+    stopBtn.textContent = 'Stopping...';
+    setStatus('running', 'Stopping...');
+    try {
+      await fetch('/cancel-sync', { method: 'POST' });
+      appendLog('\n⏹ Cancellation requested — finishing current invoice...', 'warn');
+    } catch {
+      appendLog('Failed to send cancel request', 'err');
+      stopBtn.disabled = false;
+      stopBtn.textContent = 'Stop';
+    }
   });
 
   loadLastRun();

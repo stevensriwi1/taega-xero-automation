@@ -21,13 +21,24 @@ function mapPaymentAccount(code, accountName) {
   return PAYMENT_ACCOUNT_MAP[code] || code;
 }
 
+// Xero returns dates as "/Date(1780963200000+0000)/" — convert to YYYY-MM-DD
+function xeroDateToISO(xeroDate) {
+  const match = /\/Date\((\d+)/.exec(xeroDate || '');
+  if (!match) return xeroDate;
+  return new Date(parseInt(match[1], 10)).toISOString().split('T')[0];
+}
+
 async function copyPayments(invoice, xeroBInvoiceId, { dryRun = false, log = console.log } = {}) {
   if (!invoice.Payments?.length) return;
 
   for (const payment of invoice.Payments) {
-    const code = payment.Account?.Code;
-    const name = payment.Account?.Name;
+    // The invoice's Payments array doesn't include Account details — fetch the payment directly
+    const detail = await xeroRequest('A', 'GET', `Payments/${payment.PaymentID}`);
+    const fullPayment = detail.Payments?.[0] || payment;
+    const code = fullPayment.Account?.Code;
+    const name = fullPayment.Account?.Name;
     const mapped = mapPaymentAccount(code, name);
+    const date = xeroDateToISO(fullPayment.Date);
 
     if (mapped === null) {
       log(`  ⚠ TimelyPay payment on ${invoice.InvoiceNumber} — MANUAL REVIEW NEEDED (not copied to Richmond)`);
@@ -35,7 +46,7 @@ async function copyPayments(invoice, xeroBInvoiceId, { dryRun = false, log = con
     }
 
     if (dryRun) {
-      log(`  [DRY RUN] Would copy payment $${payment.Amount} → account ${mapped}`);
+      log(`  [DRY RUN] Would copy payment $${fullPayment.Amount} → account ${mapped} (${name || 'unknown'})`);
       continue;
     }
 
@@ -43,11 +54,11 @@ async function copyPayments(invoice, xeroBInvoiceId, { dryRun = false, log = con
       Payments: [{
         Invoice: { InvoiceID: xeroBInvoiceId },
         Account: { Code: mapped },
-        Date: payment.DateString,
-        Amount: payment.Amount,
+        Date: date,
+        Amount: fullPayment.Amount,
       }],
     });
-    log(`  → Payment copied: $${payment.Amount}`);
+    log(`  → Payment copied: $${fullPayment.Amount} (${mapped})`);
   }
 }
 
