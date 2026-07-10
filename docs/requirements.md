@@ -45,13 +45,17 @@ This app detects Richmond invoices and transfers them to Xero B.
   - Copy all payment records to Xero B
   - Map payment accounts correctly (see data-mapping.md)
   - NEVER copy TimelyPay payments (Richmond uses CommBank, not TimelyPay)
-  - If a TimelyPay payment is detected on a Richmond invoice → log error, alert bookkeeper
+  - If a TimelyPay payment is detected on a Richmond invoice → log it (not
+    copied to Xero B, but still deleted from Xero A per F5)
 
 ### F5 — Void Original in Xero A
 - After successful creation in Xero B:
   - Add reference note to Xero A invoice: "Moved to Richmond Xero on [date]"
+  - If the invoice is PAID, delete every payment on it in Xero A first
+    (including TimelyPay payments) — Xero rejects voiding an invoice with
+    payments allocated
   - Void the invoice in Xero A
-  - Never DELETE — always VOID (preserves audit trail)
+  - Never DELETE the invoice itself — always VOID (preserves audit trail)
 
 ### F6 — Logging
 - Log each synced invoice to Google Sheets with:

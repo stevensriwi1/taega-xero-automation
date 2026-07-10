@@ -111,7 +111,10 @@ Quick summary:
 2. **Never delete** original invoices — VOID them with a note
 3. **Account codes differ** from Xero A — see `docs/data-mapping.md`
 4. **Never copy TimelyPay payments** to Xero B (Richmond uses CommBank Terminal)
-5. **Idempotency**: check if invoice already exists in Xero B before creating
+5. **Voiding PAID invoices**: before voiding a PAID invoice in Xero A, delete
+   all of its payments in Xero A first (including TimelyPay payments) — Xero
+   rejects voiding an invoice with payments allocated
+6. **Idempotency**: check if invoice already exists in Xero B before creating
 
 ---
 

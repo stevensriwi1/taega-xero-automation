@@ -141,6 +141,10 @@ if (invoice.AmountPaid > 0) {
 }
 ```
 
+Note: TimelyPay payments are still never copied to Xero B (Richmond has no
+TimelyPay account) — but they ARE deleted from Xero A in step 3g below, along
+with every other payment on the invoice.
+
 ### 3f. Update Original in Xero A (add note)
 ```javascript
 await xeroA.post(`/Invoices/${invoice.InvoiceID}`, {
@@ -151,8 +155,23 @@ await xeroA.post(`/Invoices/${invoice.InvoiceID}`, {
 });
 ```
 
-### 3g. Void Original in Xero A
+### 3g. Delete Payments and Void Original in Xero A
+
+Xero will not allow voiding an invoice that has payments allocated. If the
+invoice is PAID, delete every payment on it in Xero A first (including
+TimelyPay payments — they're not preserved in Xero A once the invoice moves to
+Xero B), then void the invoice. AUTHORISED invoices have no payments, so this
+deletion step is a no-op for them.
+
 ```javascript
+if (invoice.AmountPaid > 0) {
+  for (const payment of invoice.Payments) {
+    await xeroA.post(`/Payments/${payment.PaymentID}`, {
+      Payments: [{ PaymentID: payment.PaymentID, Status: 'DELETED' }]
+    });
+  }
+}
+
 await xeroA.post(`/Invoices/${invoice.InvoiceID}`, {
   Invoices: [{
     InvoiceID: invoice.InvoiceID,
@@ -160,6 +179,9 @@ await xeroA.post(`/Invoices/${invoice.InvoiceID}`, {
   }]
 });
 ```
+
+Both AUTHORISED and PAID Richmond invoices are now voided in Xero A after a
+successful migration to Xero B.
 
 ---
 
@@ -184,8 +206,8 @@ fs.writeFileSync('data/last-run.json', JSON.stringify({
 | Invoice already in Xero B | Skip, log warning, continue |
 | Contact creation failed | Skip invoice, log error, continue |
 | Invoice creation failed | Skip (do NOT void original), log error, continue |
-| Payment copy failed | Log warning, still void original (invoice is created) |
-| Void failed | Log error (invoice is in both systems — manual cleanup needed) |
+| Payment copy failed | Log warning, still attempt payment deletion + void (invoice is created) |
+| Payment deletion or void failed | Log error (invoice is in both systems — manual cleanup needed) |
 | TimelyPay payment on Richmond invoice | Log error, alert bookkeeper, skip payment |
 | Xero API rate limit (429) | Wait 60 seconds, retry |
 | Xero API auth failure (401) | Refresh token and retry once |
@@ -202,5 +224,6 @@ When `DRY_RUN=true` in environment:
 ```
 [DRY RUN] Would create invoice #12649 for Rachel Su in Xero B ($2,626)
 [DRY RUN] Would copy 1 payment to Xero B
+[DRY RUN] Would delete 1 payment(s) from Xero A invoice #12649
 [DRY RUN] Would void invoice #12649 in Xero A
 ```
