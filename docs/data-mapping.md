@@ -56,16 +56,19 @@ function getAccountCode(description, unitAmount) {
 | "Restylane Defyne (1ml) (#TCDF-RES)" | 429 | **200** | Product |
 | "The fee charged for processing the card payment(s)" | 2.76 | **260** | Processing fee |
 | "Dr. Yasmin 20% OFF" | -97.80 | **200.2** | Discount |
+| "Deposit redemption" | -100 | **912** | Client credit redemption (BAS Excluded) |
 
 ---
 
 ## Liability Accounts (same in both)
 
-| Account Name | Code | Used For |
-|---|---|---|
-| Gift Cards | 910 | Gift voucher liability |
-| Client Credits | 912 | Customer credit liability |
-| Packages Purchase | 911 | Package liability |
+| Account Name | Code | Used For | Tax Type |
+|---|---|---|---|
+| Gift Cards | 910 | Gift voucher liability | BAS Excluded |
+| Client Credits | 912 | Customer credit / deposit redemption | BAS Excluded |
+| Packages Purchase | 911 | Package liability | BAS Excluded |
+
+**Important:** Line items mapped to accounts 910, 911, or 912 use `TaxType: BASEXCLUDED` — not GST on Income.
 
 ---
 
@@ -76,6 +79,7 @@ function getAccountCode(description, unitAmount) {
 | TimelyPay | 100.2 | Timely Clearing Account |
 | TimelyPay - Terminal | 100.2 | Timely Clearing Account |
 | TimelyPay - Tap to Pay | 100.2 | Timely Clearing Account |
+| CommBank Terminal | 100.8 | CommBank Terminal Clearing Account |
 | Credit card | 100.1 | TAEGA Pty Ltd (main bank) |
 | Cash | 100.4 | Cash Clearing |
 | Bank Transfer | 100.3 | Bank Transfer Clearing |
@@ -119,6 +123,7 @@ const PAYMENT_ACCOUNT_MAP = {
   '100.5':  '100.5',   // credit giveaway clearing
   '100.6':  '100.6',   // wechat clearing
   '100.7':  '100.7',   // vip voucher clearing
+  '100.8':  '100.2',   // CommBank Terminal Clearing (Xero A) → CommBank Terminal Clearing (Xero B)
   '610':    '610',     // accounts receivable
 };
 

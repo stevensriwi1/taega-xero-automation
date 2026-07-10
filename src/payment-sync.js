@@ -12,6 +12,7 @@ const PAYMENT_ACCOUNT_MAP = {
   '100.5': '100.5',
   '100.6': '100.6',
   '100.7': '100.7',
+  '100.8': '100.2', // CommBank Terminal Clearing (Xero A) → CommBank Terminal Clearing (Xero B)
   '610': '610',
 };
 
