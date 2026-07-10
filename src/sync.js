@@ -14,7 +14,11 @@ const DELAY_MS = 500;
 function getLastRunDate() {
   try {
     const data = JSON.parse(fs.readFileSync(LAST_RUN_FILE, 'utf8'));
-    return new Date(data.lastRun);
+    const lastRun = new Date(data.lastRun);
+    if (Number.isNaN(lastRun.getTime())) {
+      throw new Error('Invalid lastRun timestamp');
+    }
+    return lastRun;
   } catch {
     // Default to 7 days ago on first run
     return new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
