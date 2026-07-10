@@ -218,6 +218,42 @@ fs.writeFileSync('data/last-run.json', JSON.stringify({
 
 ---
 
+## Payment Timing and the Void Mechanism
+
+### What happens if a payment is allocated after the invoice is synced?
+
+**Short answer:** It can't happen in normal operation, because the void prevents it.
+
+Once a Richmond invoice is synced:
+1. The Xero A invoice is **VOIDED**
+2. Xero will not allow a payment to be applied to a voided invoice
+3. Therefore, all subsequent payments must be applied **directly in Xero B**
+
+The void step is what enforces the correct workflow — once an invoice moves to Xero B, all activity (payments, credits, adjustments) happens in Xero B only.
+
+### What if the invoice was synced while unpaid (AUTHORISED)?
+
+The bookkeeper applies the payment directly in Xero B. No sync action needed or possible.
+
+### What if a payment is applied in Xero A before the first sync?
+
+This is handled correctly. The sync fetches both AUTHORISED and PAID invoices. If the invoice is already PAID when the sync runs:
+1. Payments are copied to Xero B
+2. Payments are deleted from Xero A
+3. Invoice is voided in Xero A
+
+### Known gap: invoices that were synced without being voided (past errors)
+
+If an invoice was synced in an earlier run but NOT voided in Xero A (e.g. due to a bug or manual intervention), and a payment is then applied to the Xero A invoice:
+
+- On the next sync, the invoice will be fetched again (its issue date is still within the `Date >= lastRun` window)
+- The idempotency check finds it already in Xero B → logs "Already in Xero B — skipping"
+- The payment in Xero A is **silently missed**
+
+If this situation is suspected, check Xero A for Richmond invoices with status PAID (not VOIDED). These need manual resolution.
+
+---
+
 ## Dry Run Mode
 
 When `DRY_RUN=true` in environment:
