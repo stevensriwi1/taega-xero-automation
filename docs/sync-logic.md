@@ -129,7 +129,7 @@ if (invoice.AmountPaid > 0) {
 
     // NEVER copy TimelyPay payments to Richmond (mapPaymentAccount returns null for them)
     if (mapped === null) {
-      log(`  ⚠ TimelyPay payment on ${invoice.InvoiceNumber} — not copied to Richmond`);
+      log(`  ⚠ TimelyPay payment on ${invoice.InvoiceNumber} — MANUAL REVIEW NEEDED (not copied to Richmond)`);
       continue;
     }
 
@@ -212,7 +212,7 @@ fs.writeFileSync('data/last-run.json', JSON.stringify({
 | Invoice creation failed | Skip (do NOT void original), log error, continue |
 | Payment copy failed | Log warning, still attempt payment deletion + void (invoice is created) |
 | Payment deletion or void failed | Log error (invoice is in both systems — manual cleanup needed) |
-| TimelyPay payment on Richmond invoice | Log warning (not copied to Xero B; deleted from Xero A as part of the void step) |
+| TimelyPay payment on Richmond invoice | Log warning "MANUAL REVIEW NEEDED" (not copied to Xero B; deleted from Xero A as part of the void step) |
 | Xero API rate limit (429) | Wait 60 seconds, retry |
 | Xero API auth failure (401) | Refresh token and retry once |
 
