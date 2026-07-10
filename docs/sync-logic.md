@@ -120,21 +120,25 @@ const created = await xeroB.put('/Invoices', { Invoices: [newInvoice] });
 ```javascript
 if (invoice.AmountPaid > 0) {
   for (const payment of invoice.Payments) {
-    // NEVER copy TimelyPay payments to Richmond
-    const accountCode = payment.Account?.Code;
-    if (['100.2_timely', 'timely_clearing'].includes(accountCode)) {
-      log.error(`TimelyPay payment on Richmond invoice ${invoice.InvoiceNumber} — manual review needed`);
+    // The invoice's Payments array doesn't include Account details — fetch the payment directly
+    const detail = await xeroA.get(`/Payments/${payment.PaymentID}`);
+    const fullPayment = detail.Payments?.[0] || payment;
+    const code = fullPayment.Account?.Code;
+    const name = fullPayment.Account?.Name;
+    const mapped = mapPaymentAccount(code, name);
+
+    // NEVER copy TimelyPay payments to Richmond (mapPaymentAccount returns null for them)
+    if (mapped === null) {
+      log(`  ⚠ TimelyPay payment on ${invoice.InvoiceNumber} — not copied to Richmond`);
       continue;
     }
 
-    const mappedAccount = mapPaymentAccount(payment.Account.Code);
-
     await xeroB.put('/Payments', {
       Payments: [{
-        Invoice:  { InvoiceID: created.InvoiceID },
-        Account:  { Code: mappedAccount },
-        Date:     payment.DateString,
-        Amount:   payment.Amount
+        Invoice:  { InvoiceID: xeroBInvoiceId },
+        Account:  { Code: mapped },
+        Date:     xeroDateToISO(fullPayment.Date),
+        Amount:   fullPayment.Amount
       }]
     });
   }
@@ -208,7 +212,7 @@ fs.writeFileSync('data/last-run.json', JSON.stringify({
 | Invoice creation failed | Skip (do NOT void original), log error, continue |
 | Payment copy failed | Log warning, still attempt payment deletion + void (invoice is created) |
 | Payment deletion or void failed | Log error (invoice is in both systems — manual cleanup needed) |
-| TimelyPay payment on Richmond invoice | Log error, alert bookkeeper, skip payment |
+| TimelyPay payment on Richmond invoice | Log warning (not copied to Xero B; deleted from Xero A as part of the void step) |
 | Xero API rate limit (429) | Wait 60 seconds, retry |
 | Xero API auth failure (401) | Refresh token and retry once |
 
