@@ -2,45 +2,27 @@
 
 ## Account Codes
 
-Line items must be remapped when creating in Xero B.
-Do NOT use the account codes from Xero A — they may differ.
-
-### Revenue Accounts (same codes in both Xero A and Xero B)
-
-| Account Name | Code | Used For |
-|---|---|---|
-| Sales | 200 | Services, products, appointments |
-| Discounts | 200.2 | Negative line items, "OFF" discounts |
-| Refunds | 200.1 | Refund/credit note line items |
-| Other Revenue | 260 | Terminal card processing fees, surcharges |
-
-### Account Code Detection Logic
+Account codes are passed through directly from each Xero A line item's `AccountCode` field.
+Since all relevant accounts have matching codes in both Xero A and Xero B, no remapping is needed.
 
 ```javascript
-function getAccountCode(description, unitAmount) {
-  const desc   = (description || '').toLowerCase();
-  const amount = parseFloat(unitAmount) || 0;
-
-  // Negative amount OR contains "off" → discount
-  if (amount < 0 || desc.includes(' off')) {
-    return '200.2';
-  }
-
-  // Card processing fee
-  if (desc.includes('fee charged for processing') ||
-      desc.includes('card payment')) {
-    return '260';
-  }
-
-  // Refund
-  if (desc.includes('refund')) {
-    return '200.1';
-  }
-
-  // Default: sales
-  return '200';
-}
+const accountCode = item.AccountCode || '200';
 ```
+
+Tax type is set based on the account code: liability accounts (910, 911, 912) use `BASEXCLUDED`;
+all other accounts use `OUTPUT` (GST on Income).
+
+### Account Codes (same in both Xero A and Xero B)
+
+| Account Name | Code | Used For | Tax Type |
+|---|---|---|---|
+| Sales | 200 | Services, products, appointments | GST on Income |
+| Discounts | 200.2 | Negative line items, "OFF" discounts | GST on Income |
+| Refunds | 200.1 | Refund/credit note line items | GST on Income |
+| Other Revenue | 260 | Terminal card processing fees, surcharges | GST on Income |
+| Gift Cards | 910 | Gift voucher liability | BAS Excluded |
+| Packages Purchase | 911 | Package liability | BAS Excluded |
+| Client Credits | 912 | Deposit redemption, customer credits | BAS Excluded |
 
 ### Real Examples from TAEGA Invoices
 
