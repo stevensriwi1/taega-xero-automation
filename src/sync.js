@@ -5,7 +5,7 @@ const path = require('path');
 const { xeroRequest } = require('./xero-client');
 const { isRichmondInvoice, mapLineItems } = require('./invoice-processor');
 const { findOrCreateContact } = require('./contact-sync');
-const { copyPayments } = require('./payment-sync');
+const { copyPayments, deletePayments } = require('./payment-sync');
 const { logRow } = require('./sync-logger');
 
 const LAST_RUN_FILE = path.join(__dirname, '..', 'data', 'last-run.json');
@@ -132,11 +132,12 @@ async function runSync({ dryRun = false, log = console.log, shouldCancel = () =>
         await sleep(DELAY_MS);
       }
 
-      // Copy payments if any
+      // Copy payments if any, and keep the full invoice (with Payments) for later deletion
+      let fullInvoice = invoice;
       if (invoice.AmountPaid > 0) {
         // Fetch full invoice to ensure Payments array is populated
         const full = await xeroRequest('A', 'GET', `Invoices/${invoice.InvoiceID}`);
-        const fullInvoice = full.Invoices?.[0] || invoice;
+        fullInvoice = full.Invoices?.[0] || invoice;
         await copyPayments(fullInvoice, xeroBInvoiceId, { dryRun, log });
       }
 
@@ -146,23 +147,24 @@ async function runSync({ dryRun = false, log = console.log, shouldCancel = () =>
 
       if (dryRun) {
         log(`  [DRY RUN] Would add reference note to Xero A invoice`);
-        if (invoice.Status === 'AUTHORISED') {
-          log(`  [DRY RUN] Would void invoice #${num} in Xero A`);
+        if (invoice.AmountPaid > 0) {
+          log(`  [DRY RUN] Would delete ${fullInvoice.Payments?.length || 0} payment(s) from Xero A invoice #${num}`);
         }
+        log(`  [DRY RUN] Would void invoice #${num} in Xero A`);
       } else if (process.env.VOID_ORIGINAL !== 'false') {
         await xeroRequest('A', 'POST', `Invoices/${invoice.InvoiceID}`, {
           Invoices: [{ InvoiceID: invoice.InvoiceID, Reference: `Moved to Richmond Xero on ${today}` }],
         });
 
-        if (invoice.Status === 'AUTHORISED') {
-          await xeroRequest('A', 'POST', `Invoices/${invoice.InvoiceID}`, {
-            Invoices: [{ InvoiceID: invoice.InvoiceID, Status: 'VOIDED' }],
-          });
-          voidedAt = new Date().toISOString();
-          log(`  → Voided in Xero A`);
-        } else {
-          log(`  → Status is ${invoice.Status} — reference note added, not voided`);
+        if (invoice.AmountPaid > 0) {
+          await deletePayments(fullInvoice, { dryRun, log });
         }
+
+        await xeroRequest('A', 'POST', `Invoices/${invoice.InvoiceID}`, {
+          Invoices: [{ InvoiceID: invoice.InvoiceID, Status: 'VOIDED' }],
+        });
+        voidedAt = new Date().toISOString();
+        log(`  → Voided in Xero A`);
       }
 
       await logRow({
