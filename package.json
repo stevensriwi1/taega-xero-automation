@@ -8,7 +8,8 @@
     "sync": "node src/sync.js",
     "setup": "node scripts/oauth-setup.js",
     "test-connection": "node scripts/test-connection.js",
-    "test-dry": "DRY_RUN=true node src/sync.js"
+    "test-dry": "DRY_RUN=true node src/sync.js",
+    "test": "jest"
   },
   "dependencies": {
     "axios": "^1.7.0",

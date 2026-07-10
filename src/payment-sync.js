@@ -62,4 +62,20 @@ async function copyPayments(invoice, xeroBInvoiceId, { dryRun = false, log = con
   }
 }
 
-module.exports = { copyPayments, mapPaymentAccount };
+async function deletePayments(invoice, { dryRun = false, log = console.log } = {}) {
+  if (!invoice.Payments?.length) return;
+
+  for (const payment of invoice.Payments) {
+    if (dryRun) {
+      log(`  [DRY RUN] Would delete payment $${payment.Amount} from Xero A invoice ${invoice.InvoiceNumber}`);
+      continue;
+    }
+
+    await xeroRequest('A', 'POST', `Payments/${payment.PaymentID}`, {
+      Payments: [{ PaymentID: payment.PaymentID, Status: 'DELETED' }],
+    });
+    log(`  → Deleted payment $${payment.Amount} from Xero A`);
+  }
+}
+
+module.exports = { copyPayments, mapPaymentAccount, deletePayments };
