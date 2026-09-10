@@ -2,7 +2,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { xeroRequest } = require('./xero-client');
+const { xeroRequest, setLogger } = require('./xero-client');
 const { isRichmondInvoice, mapLineItems } = require('./invoice-processor');
 const { findOrCreateContact } = require('./contact-sync');
 const { copyPayments, deletePayments } = require('./payment-sync');
@@ -42,8 +42,48 @@ async function sleep(ms) {
   return new Promise(r => setTimeout(r, ms));
 }
 
+// Add the reference note, clear any payments, and void the original in Xero A.
+// Shared by the normal path and the duplicate path: once an invoice exists in
+// Xero B it must never stay live in Xero A, or it is counted in both orgs.
+async function voidOriginalInXeroA(invoice, fullInvoice, { dryRun, log, num }) {
+  if (invoice.Status === 'VOIDED') {
+    log(`  → Xero A original already voided`);
+    return '';
+  }
+
+  const today = new Date().toISOString().split('T')[0];
+
+  if (dryRun) {
+    log(`  [DRY RUN] Would add reference note to Xero A invoice`);
+    if (invoice.AmountPaid > 0) {
+      log(`  [DRY RUN] Would delete ${fullInvoice.Payments?.length || 0} payment(s) from Xero A invoice #${num}`);
+    }
+    log(`  [DRY RUN] Would void invoice #${num} in Xero A`);
+    return '';
+  }
+
+  if (process.env.VOID_ORIGINAL === 'false') return '';
+
+  await xeroRequest('A', 'POST', `Invoices/${invoice.InvoiceID}`, {
+    Invoices: [{ InvoiceID: invoice.InvoiceID, Reference: `Moved to Richmond Xero on ${today}` }],
+  });
+
+  if (invoice.AmountPaid > 0) {
+    await deletePayments(fullInvoice, { dryRun, log });
+  }
+
+  await xeroRequest('A', 'POST', `Invoices/${invoice.InvoiceID}`, {
+    Invoices: [{ InvoiceID: invoice.InvoiceID, Status: 'VOIDED' }],
+  });
+  log(`  → Voided in Xero A`);
+  return new Date().toISOString();
+}
+
 async function runSync({ dryRun = false, log = console.log, shouldCancel = () => false } = {}) {
   const tag = dryRun ? '[DRY RUN] ' : '';
+  // Surface rate-limit waits and network retries in the run log rather than
+  // letting the UI sit silent and look frozen.
+  setLogger(log);
   log(`${tag}Starting sync...`);
 
   const since = getLastRunDate();
@@ -94,11 +134,19 @@ async function runSync({ dryRun = false, log = console.log, shouldCancel = () =>
         `Invoices?where=${encodeURIComponent(`InvoiceNumber="${num}"`)}`
       );
       if (existing.Invoices?.length > 0) {
-        log(`  → Already in Xero B — skipping`);
+        log(`  → Already in Xero B — skipping creation`);
+        // It is already in Xero B (possibly from a write whose response was lost
+        // to a 504), so the Xero A original still has to be voided.
+        let dupFull = invoice;
+        if (invoice.AmountPaid > 0 && invoice.Status !== 'VOIDED') {
+          const full = await xeroRequest('A', 'GET', `Invoices/${invoice.InvoiceID}`);
+          dupFull = full.Invoices?.[0] || invoice;
+        }
+        const dupVoidedAt = await voidOriginalInXeroA(invoice, dupFull, { dryRun, log, num });
         await logRow({
           timestamp, xeroAInvoiceId: invoice.InvoiceID, xeroAInvoiceNumber: num,
           xeroBInvoiceId: existing.Invoices[0].InvoiceID,
-          customer, amount: total, status: 'duplicate',
+          customer, amount: total, status: 'duplicate', voidedAt: dupVoidedAt,
         });
         skipped++;
         continue;
@@ -141,31 +189,7 @@ async function runSync({ dryRun = false, log = console.log, shouldCancel = () =>
         await copyPayments(fullInvoice, xeroBInvoiceId, { dryRun, log });
       }
 
-      // Update original in Xero A
-      const today = new Date().toISOString().split('T')[0];
-      let voidedAt = '';
-
-      if (dryRun) {
-        log(`  [DRY RUN] Would add reference note to Xero A invoice`);
-        if (invoice.AmountPaid > 0) {
-          log(`  [DRY RUN] Would delete ${fullInvoice.Payments?.length || 0} payment(s) from Xero A invoice #${num}`);
-        }
-        log(`  [DRY RUN] Would void invoice #${num} in Xero A`);
-      } else if (process.env.VOID_ORIGINAL !== 'false') {
-        await xeroRequest('A', 'POST', `Invoices/${invoice.InvoiceID}`, {
-          Invoices: [{ InvoiceID: invoice.InvoiceID, Reference: `Moved to Richmond Xero on ${today}` }],
-        });
-
-        if (invoice.AmountPaid > 0) {
-          await deletePayments(fullInvoice, { dryRun, log });
-        }
-
-        await xeroRequest('A', 'POST', `Invoices/${invoice.InvoiceID}`, {
-          Invoices: [{ InvoiceID: invoice.InvoiceID, Status: 'VOIDED' }],
-        });
-        voidedAt = new Date().toISOString();
-        log(`  → Voided in Xero A`);
-      }
+      const voidedAt = await voidOriginalInXeroA(invoice, fullInvoice, { dryRun, log, num });
 
       await logRow({
         timestamp, xeroAInvoiceId: invoice.InvoiceID, xeroAInvoiceNumber: num,

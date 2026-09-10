@@ -110,11 +110,21 @@ Quick summary:
 1. **Richmond detection**: any line item description containing "Richmond" (case-insensitive)
 2. **Never delete** original invoices — VOID them with a note
 3. **Account codes differ** from Xero A — see `docs/data-mapping.md`
-4. **Never copy TimelyPay payments** to Xero B (Richmond uses CommBank Terminal)
+4. **TimelyPay payments** copy to Xero B against account `100.8` "TimelyPay
+   Clearing Account (TAEGA Pty Ltd)" — an intercompany clearing account, since
+   TimelyPay pays the CBD entity. Note codes `100.2`/`100.8` are **swapped**
+   between the orgs: A `100.2` (Timely) → B `100.8`, A `100.8` (CommBank) → B `100.2`
 5. **Voiding PAID invoices**: before voiding a PAID invoice in Xero A, delete
    all of its payments in Xero A first (including TimelyPay payments) — Xero
    rejects voiding an invoice with payments allocated
 6. **Idempotency**: check if invoice already exists in Xero B before creating
+7. **API rate limits**: both Xero apps are on the **Starter tier — 1,000 calls
+   per day, per org** (resets midnight UTC = 10am Melbourne AEST). At ~4 Xero B
+   calls per invoice, a 227-invoice backlog is ~900 calls: the whole day's
+   budget. Estimate `invoices x 4` before any large run — see
+   `docs/xero-auth.md`. **A dry run is not free** (~2-3 calls/invoice) and
+   currently creates real contacts in Xero B; don't preview a large backlog
+   before a live run.
 
 ---
 

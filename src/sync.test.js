@@ -154,3 +154,51 @@ test('dry run logs payment deletion and void for a PAID invoice without writing'
   const writeCalls = xeroRequest.mock.calls.filter(([, method]) => method !== 'GET');
   expect(writeCalls).toHaveLength(0);
 });
+
+test('voids the Xero A original when the invoice already exists in Xero B', async () => {
+  // Reproduces the 504 case: a PUT Invoices timed out but Xero had in fact created
+  // the invoice, so the next run finds it and must still void the Xero A original
+  // rather than leaving it live in both orgs.
+  deletePayments.mockResolvedValue();
+
+  xeroRequest.mockImplementation(async (account, method, path) => {
+    if (account === 'A' && method === 'GET' && path.startsWith('Invoices?')) {
+      return { Invoices: [paidInvoice] };
+    }
+    if (account === 'B' && method === 'GET' && path.startsWith('Invoices?where=')) {
+      return { Invoices: [{ InvoiceID: 'xero-b-already-there' }] };
+    }
+    if (account === 'A' && method === 'GET' && path === `Invoices/${paidInvoice.InvoiceID}`) {
+      return { Invoices: [fullPaidInvoiceWithPayments] };
+    }
+    if (account === 'A' && method === 'POST' && path === `Invoices/${paidInvoice.InvoiceID}`) {
+      return { Invoices: [{ InvoiceID: paidInvoice.InvoiceID }] };
+    }
+    throw new Error(`Unexpected xeroRequest call: ${account} ${method} ${path}`);
+  });
+
+  await runSync({ log: () => {} });
+
+  expect(deletePayments).toHaveBeenCalled();          // PAID: payments cleared first
+  expect(voidCalls(paidInvoice.InvoiceID)).toHaveLength(1);
+  expect(logRow).toHaveBeenCalledWith(expect.objectContaining({ status: 'duplicate' }));
+  expect(logRow.mock.calls[0][0].voidedAt).not.toBe('');
+  // and it must NOT create a second invoice in Xero B
+  expect(xeroRequest.mock.calls.some(([a, m, p]) => a === 'B' && m === 'PUT' && p === 'Invoices')).toBe(false);
+});
+
+test('does not re-void an original that is already VOIDED in Xero A', async () => {
+  xeroRequest.mockImplementation(async (account, method, path) => {
+    if (account === 'A' && method === 'GET' && path.startsWith('Invoices?')) {
+      return { Invoices: [{ ...authorisedInvoice, Status: 'VOIDED' }] };
+    }
+    if (account === 'B' && method === 'GET' && path.startsWith('Invoices?where=')) {
+      return { Invoices: [{ InvoiceID: 'xero-b-already-there' }] };
+    }
+    throw new Error(`Unexpected xeroRequest call: ${account} ${method} ${path}`);
+  });
+
+  await runSync({ log: () => {} });
+
+  expect(voidCalls(authorisedInvoice.InvoiceID)).toHaveLength(0);
+});

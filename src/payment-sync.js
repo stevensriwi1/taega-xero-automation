@@ -2,11 +2,12 @@
 
 const { xeroRequest } = require('./xero-client');
 
-// Accounts that must never be copied to Richmond
-const TIMELY_CODES = new Set(['100.2_timely', 'timely_clearing', 'TIMELY_CLEARING']);
-
+// Codes 100.2 and 100.8 are deliberately SWAPPED between the two orgs — not a typo.
+// Xero A: 100.2 = Timely Clearing, 100.8 = CommBank Terminal Clearing
+// Xero B: 100.2 = CommBank Terminal Clearing, 100.8 = TimelyPay Clearing (TAEGA Pty Ltd)
 const PAYMENT_ACCOUNT_MAP = {
   '100.1': '100.1',
+  '100.2': '100.8', // Timely Clearing (Xero A) → TimelyPay Clearing, TAEGA Pty Ltd (Xero B)
   '100.3': '100.3',
   '100.4': '100.4',
   '100.5': '100.5',
@@ -16,9 +17,11 @@ const PAYMENT_ACCOUNT_MAP = {
   '610': '610',
 };
 
-function mapPaymentAccount(code, accountName) {
-  if ((accountName || '').toLowerCase().includes('timely')) return null;
-  if (TIMELY_CODES.has(code)) return null;
+// TimelyPay funds are received by the CBD entity, so Richmond books them against
+// this intercompany clearing account rather than a bank account of its own.
+const XERO_B_TIMELYPAY_CLEARING = '100.8';
+
+function mapPaymentAccount(code) {
   return PAYMENT_ACCOUNT_MAP[code] || code;
 }
 
@@ -40,14 +43,10 @@ async function copyPayments(invoice, xeroBInvoiceId, { dryRun = false, log = con
     const name = fullPayment.Account?.Name;
     const mapped = mapPaymentAccount(code, name);
     const date = xeroDateToISO(fullPayment.Date);
-
-    if (mapped === null) {
-      log(`  ⚠ TimelyPay payment on ${invoice.InvoiceNumber} — MANUAL REVIEW NEEDED (not copied to Richmond)`);
-      continue;
-    }
+    const note = mapped === XERO_B_TIMELYPAY_CLEARING ? ' — TimelyPay, intercompany clearing' : '';
 
     if (dryRun) {
-      log(`  [DRY RUN] Would copy payment $${fullPayment.Amount} → account ${mapped} (${name || 'unknown'})`);
+      log(`  [DRY RUN] Would copy payment $${fullPayment.Amount} → account ${mapped} (${name || 'unknown'})${note}`);
       continue;
     }
 
@@ -59,7 +58,7 @@ async function copyPayments(invoice, xeroBInvoiceId, { dryRun = false, log = con
         Amount: fullPayment.Amount,
       }],
     });
-    log(`  → Payment copied: $${fullPayment.Amount} (${mapped})`);
+    log(`  → Payment copied: $${fullPayment.Amount} (${mapped})${note}`);
   }
 }
 

@@ -84,7 +84,7 @@ all other accounts use `OUTPUT` (GST on Income).
 | Credit Giveaway | 100.5 | Credit Giveaway Clearing | |
 | VIP Day vouchers | 100.7 | VIP Day Voucher Clearing | |
 | On account | 610 | Accounts Receivable | |
-| ~~TimelyPay~~ | **N/A** | **DO NOT USE** | TimelyPay not connected to Richmond |
+| **TimelyPay** (all variants) | **100.8** | **TimelyPay Clearing Account (TAEGA Pty Ltd)** | Intercompany clearing — TimelyPay is not connected to Richmond, so funds are received by the CBD entity |
 
 ---
 
@@ -92,14 +92,18 @@ all other accounts use `OUTPUT` (GST on Income).
 
 When copying payments from Xero A to Xero B, use this mapping:
 
+**Codes 100.2 and 100.8 are deliberately swapped between the two orgs.** This is
+the single easiest thing to get wrong here:
+
+| | Xero A (CBD) | Xero B (Richmond) |
+|---|---|---|
+| `100.2` | Timely Clearing Account | CommBank Terminal Clearing |
+| `100.8` | CommBank Terminal Clearing | TimelyPay Clearing Account (TAEGA Pty Ltd) |
+
 ```javascript
 const PAYMENT_ACCOUNT_MAP = {
-  // TimelyPay variants — NEVER copy to Richmond
-  'TIMELY_CLEARING':    null,   // null = skip, log error
-  '100.2_timely':       null,
-
-  // Regular payment methods — map to equivalent in Xero B
   '100.1':  '100.1',   // main bank
+  '100.2':  '100.8',   // Timely Clearing (Xero A) → TimelyPay Clearing, TAEGA Pty Ltd (Xero B)
   '100.3':  '100.3',   // bank transfer clearing
   '100.4':  '100.4',   // cash clearing
   '100.5':  '100.5',   // credit giveaway clearing
@@ -109,14 +113,14 @@ const PAYMENT_ACCOUNT_MAP = {
   '610':    '610',     // accounts receivable
 };
 
-function mapPaymentAccount(xeroACode, accountName) {
-  // Detect TimelyPay by account name if code matching fails
-  if ((accountName || '').toLowerCase().includes('timely')) {
-    return null; // skip — log error
-  }
+function mapPaymentAccount(xeroACode) {
   return PAYMENT_ACCOUNT_MAP[xeroACode] || xeroACode;
 }
 ```
+
+Payments landing on Richmond's `100.8` are marked in the sync log as
+`— TimelyPay, intercompany clearing` so they can be told apart from ordinary
+bank payments during reconciliation.
 
 ---
 

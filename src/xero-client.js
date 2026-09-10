@@ -6,6 +6,48 @@ const path = require('path');
 
 const ENV_PATH = path.join(__dirname, '..', '.env');
 
+const TIMEOUT_MS = 30000;
+const MAX_ATTEMPTS = 3;
+const RETRY_DELAY_MS = Number(process.env.XERO_RETRY_DELAY_MS ?? 2000);
+const DEFAULT_RATE_LIMIT_WAIT_MS = 60000;
+const MAX_RATE_LIMIT_RETRIES = Number(process.env.XERO_MAX_RATE_LIMIT_RETRIES ?? 5);
+// Ops/test override: forces every 429 wait to this many ms. Unset in production.
+const RATE_LIMIT_WAIT_OVERRIDE = process.env.XERO_RATE_LIMIT_WAIT_MS;
+
+// Xero sends Retry-After (seconds) on a 429. A daily-limit 429 can ask for hours,
+// so honour it instead of blindly retrying every 60s.
+function rateLimitWaitMs(headers = {}) {
+  const retryAfter = Number(headers['retry-after']);
+  return Number.isFinite(retryAfter) && retryAfter > 0
+    ? retryAfter * 1000
+    : DEFAULT_RATE_LIMIT_WAIT_MS;
+}
+
+// Network faults worth retrying — a dropped socket must not lose an invoice.
+const RETRYABLE_STATUSES = new Set([502, 503, 504]);
+const RETRYABLE_CODES = new Set([
+  'ECONNABORTED', 'ETIMEDOUT', 'ECONNRESET', 'ENOTFOUND', 'EAI_AGAIN', 'EPIPE', 'ERR_NETWORK',
+]);
+
+// The sync passes its UI logger in so waits and retries are visible instead of
+// looking like a frozen run.
+let logger = null;
+function setLogger(fn) { logger = fn; }
+function note(msg) { if (logger) logger(msg); else console.warn(msg); }
+
+const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+
+// Rate limits are hard to diagnose from the browser log alone, so record the raw
+// Xero headers. X-Rate-Limit-Problem tells us Minute vs Daily vs App.
+const RATE_LIMIT_LOG = process.env.XERO_RATE_LIMIT_LOG || path.join(__dirname, '..', 'data', 'rate-limit.log');
+function recordRateLimit(account, method, apiPath, headers) {
+  const relevant = Object.fromEntries(
+    Object.entries(headers).filter(([k]) => /^(x-|retry-after)/i.test(k))
+  );
+  const line = `${new Date().toISOString()} ${account} ${method} ${apiPath} ${JSON.stringify(relevant)}\n`;
+  try { fs.appendFileSync(RATE_LIMIT_LOG, line); } catch { /* diagnostics must never break the sync */ }
+}
+
 const tokenCache = {
   A: { accessToken: null, expiresAt: 0 },
   B: { accessToken: null, expiresAt: 0 },
@@ -88,35 +130,83 @@ async function xeroRequest(account, method, path, body = null) {
         Accept: 'application/json',
       },
       data: body,
+      timeout: TIMEOUT_MS,
     });
 
-  try {
-    const token = await getAccessToken(account);
-    const resp = await makeRequest(token);
-    return resp.data;
-  } catch (err) {
-    if (err.response?.status === 401) {
-      // API returned 401 — force token refresh and retry once
-      tokenCache[account].expiresAt = 0;
-      try {
-        const token = await getAccessToken(account);
-        const resp = await makeRequest(token);
-        return resp.data;
-      } catch (retryErr) {
-        const detail = retryErr.response?.data ? JSON.stringify(retryErr.response.data) : retryErr.message;
-        throw new Error(`Xero ${account} ${method} ${path} (after token refresh): ${detail}`);
+  // Only GET is safe to repeat. A write that fails after the request left us may
+  // already have been applied by Xero, and retrying it would duplicate an invoice
+  // or a payment — so writes fail loudly and are healed by the idempotency check
+  // (and the void-on-duplicate path) on the next run.
+  const isIdempotent = method === 'GET';
+  let rateLimitRetries = 0;
+  for (let attempt = 1; ; attempt++) {
+    try {
+      const token = await getAccessToken(account);
+      const resp = await makeRequest(token);
+      return resp.data;
+    } catch (err) {
+      const status = err.response?.status;
+
+      if (status === 401) {
+        // API returned 401 — force token refresh and retry once
+        tokenCache[account].expiresAt = 0;
+        try {
+          const token = await getAccessToken(account);
+          const resp = await makeRequest(token);
+          return resp.data;
+        } catch (retryErr) {
+          const detail = retryErr.response?.data ? JSON.stringify(retryErr.response.data) : retryErr.message;
+          throw new Error(`Xero ${account} ${method} ${path} (after token refresh): ${detail}`);
+        }
       }
-    }
 
-    if (err.response?.status === 429) {
-      // Rate limited — wait 60s and retry
-      await new Promise(r => setTimeout(r, 60000));
-      return xeroRequest(account, method, path, body);
-    }
+      if (status === 429) {
+        const headers = err.response.headers || {};
+        // 'Minute' clears on its own; 'Daily' will not, and must not be retried forever.
+        const problem = headers['x-rate-limit-problem'] || 'unknown';
+        recordRateLimit(account, method, path, headers);
+        rateLimitRetries++;
+        if (rateLimitRetries > MAX_RATE_LIMIT_RETRIES) {
+          throw new Error(
+            `Xero ${account} ${method} ${path}: rate limited (${problem} limit) — ` +
+            `gave up after ${MAX_RATE_LIMIT_RETRIES} retries`
+          );
+        }
+        const waitMs = RATE_LIMIT_WAIT_OVERRIDE != null
+          ? Number(RATE_LIMIT_WAIT_OVERRIDE)
+          : rateLimitWaitMs(headers);
+        note(
+          `  ⏳ Rate limited by Xero ${account} (${problem} limit) — waiting ` +
+          `${Math.round(waitMs / 1000)}s, retry ${rateLimitRetries} of ${MAX_RATE_LIMIT_RETRIES}`
+        );
+        await sleep(waitMs);
+        continue;
+      }
 
-    const detail = err.response?.data ? JSON.stringify(err.response.data) : err.message;
-    throw new Error(`Xero ${account} ${method} ${path}: ${detail}`);
+      // A dead socket used to hang forever here: no timeout meant the promise
+      // never settled. Retry a bounded number of times, then surface the error.
+      const retryableFault =
+        (!err.response && RETRYABLE_CODES.has(err.code)) ||
+        (err.response && RETRYABLE_STATUSES.has(status));
+
+      if (retryableFault && isIdempotent && attempt < MAX_ATTEMPTS) {
+        note(`  ⚠ ${status ? `HTTP ${status}` : `Network error (${err.code})`} on Xero ${account} ${method} ${path} — retry ${attempt} of ${MAX_ATTEMPTS - 1}`);
+        await sleep(RETRY_DELAY_MS * attempt);
+        continue;
+      }
+
+      const detail = err.response?.data ? JSON.stringify(err.response.data) : err.message;
+      let suffix = '';
+      if (!err.response && err.code) {
+        suffix = ` (${err.code}, gave up after ${attempt} attempt${attempt > 1 ? 's' : ''})`;
+      }
+      // Flag the ambiguity so an operator knows to check Xero before re-running.
+      if (retryableFault && !isIdempotent) {
+        suffix += ' — this write may or may not have been applied in Xero; verify before retrying';
+      }
+      throw new Error(`Xero ${account} ${method} ${path}: ${detail}${suffix}`);
+    }
   }
 }
 
-module.exports = { xeroRequest, getAccessToken };
+module.exports = { xeroRequest, getAccessToken, setLogger, rateLimitWaitMs };

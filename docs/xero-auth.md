@@ -110,14 +110,83 @@ async function xeroRequest(account, method, path, body) {
 
 ## Rate Limits
 
-| Limit | Value |
-|---|---|
-| Per minute | 60 calls |
-| Per day | 5,000 calls |
-| Concurrent connections | 10 |
+**Both Xero apps are on the Starter tier: 1,000 API calls per day, per org.**
+This is the binding constraint on this project and the single most important
+operational fact in these docs. The 5,000/day figure previously recorded here was
+wrong — that is the Core tier.
 
-At 20 Richmond invoices/run, expected calls per sync: ~60–80 total. Well within limits.
-Add 500ms delay between invoice creation calls to be safe.
+| Limit | Value | Notes |
+|---|---|---|
+| Per day, per org | **1,000** | Starter tier. Xero A and Xero B each get their own 1,000. |
+| Per minute, per org | 60 | Clears by itself; the client waits and retries. |
+| Concurrent requests | unverified | The previous "10" here was never confirmed. Don't rely on it. |
+
+Daily counters reset at **midnight UTC** — 10:00 AM Melbourne during AEST
+(UTC+10), 11:00 AM during AEDT. Not local midnight.
+
+### Telling the two limits apart
+
+Xero returns `X-Rate-Limit-Problem` on a 429, and this is the only reliable way
+to know which limit you hit:
+
+- `Minute` — transient. `xero-client.js` waits (honouring `Retry-After`) and
+  continues. A run that pauses ~60s and resumes hit this.
+- `Daily` — terminal for the day. No amount of retrying helps; the run must be
+  abandoned until the UTC reset.
+
+Every 429 is appended to `data/rate-limit.log` with the raw headers, so the limit
+type is recoverable after the fact instead of having to be read off the browser
+log as it happens.
+
+### Call cost per Richmond invoice
+
+Measured by counting the call sites in `sync.js`, `contact-sync.js` and
+`payment-sync.js`:
+
+| Xero B | Calls | When |
+|---|---|---|
+| `GET Invoices?where=InvoiceNumber` (idempotency) | 1 | always |
+| `GET Contacts?where=EmailAddress` | 1 | if the contact has an email |
+| `GET Contacts?where=Name` | 1 | only if the email lookup missed |
+| `PUT Contacts` | 1 | only if both lookups missed |
+| `PUT Invoices` | 1 | live runs only |
+| `PUT Payments` | 1 per payment | live runs only, if PAID |
+
+| Xero A | Calls | When |
+|---|---|---|
+| `GET Invoices?page=N` | 1 per 100 invoices | once per run (pagination) |
+| `GET Invoices/{id}` | 1 | only if `AmountPaid > 0` |
+| `GET Payments/{id}` | 1 per payment | only if PAID |
+| `POST Invoices/{id}` (reference note) | 1 | live runs only |
+| `POST Payments/{id}` (delete) | 1 per payment | live runs only, if PAID |
+| `POST Invoices/{id}` (void) | 1 | live runs only |
+
+**Roughly 4 Xero B calls per invoice.** So ~227 invoices ≈ 900 Xero B calls —
+essentially the entire daily budget, with no headroom for retries.
+
+### Budget before running
+
+Always estimate before a large run: `invoices x 4` against Xero B's remaining
+1,000. If the backlog exceeds ~200 invoices, either split it across days or
+reduce the per-invoice cost. Do NOT assume a run "fits".
+
+### Incident, 2026-09-09
+
+Two dry runs (204 invoices each) followed by one live run exhausted Xero B's
+daily 1,000 and stopped the live run after 22 invoices. Reconstructed from
+`data/sync-log.csv`:
+
+| | Invoices | Approx Xero B calls |
+|---|---|---|
+| Dry run 1 | 204 | 400–600 |
+| Dry run 2 | 204 | 400–600 |
+| Live run | 22 completed | ~103 |
+| | | **~900–1,300 against a 1,000 cap** |
+
+The lesson: **a dry run is not free.** Under Starter, two previews of a
+200-invoice backlog cost the whole day's quota and left nothing for the real
+sync. Budget previews as carefully as live runs — see the Dry Run Mode section
+in `sync-logic.md`.
 
 ---
 
