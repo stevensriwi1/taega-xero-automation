@@ -3,7 +3,10 @@
 const fs = require('fs');
 const path = require('path');
 
-const CSV_PATH = path.join(__dirname, '..', 'data', 'sync-log.csv');
+const DATA_DIR = path.join(__dirname, '..', 'data');
+const CSV_PATH = path.join(DATA_DIR, 'sync-log.csv');
+const ERROR_CSV_PATH = path.join(DATA_DIR, 'sync-error-log.csv');
+const REVIEW_CSV_PATH = path.join(DATA_DIR, 'sync-review-log.csv');
 
 const HEADERS = [
   'Timestamp',
@@ -38,17 +41,29 @@ function escapeCsv(value) {
   return str;
 }
 
-function logRow(row) {
-  const dir = path.dirname(CSV_PATH);
+function writeRow(csvPath, row) {
+  const dir = path.dirname(csvPath);
   if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
 
   const line = FIELDS.map(f => escapeCsv(row[f])).join(',') + '\n';
 
-  if (!fs.existsSync(CSV_PATH)) {
-    fs.writeFileSync(CSV_PATH, HEADERS.join(',') + '\n' + line);
+  if (!fs.existsSync(csvPath)) {
+    fs.writeFileSync(csvPath, HEADERS.join(',') + '\n' + line);
   } else {
-    fs.appendFileSync(CSV_PATH, line);
+    fs.appendFileSync(csvPath, line);
   }
 }
 
-module.exports = { logRow, CSV_PATH };
+function logRow(row) {
+  writeRow(CSV_PATH, row);
+}
+
+function logErrorRow(row) {
+  writeRow(ERROR_CSV_PATH, row);
+}
+
+function logReviewRow(row) {
+  writeRow(REVIEW_CSV_PATH, row);
+}
+
+module.exports = { logRow, logErrorRow, logReviewRow, CSV_PATH, ERROR_CSV_PATH, REVIEW_CSV_PATH };

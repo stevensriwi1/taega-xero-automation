@@ -10,9 +10,18 @@ function sheetsConfigured() {
   );
 }
 
-// Always logs to data/sync-log.csv. Also logs to Google Sheets once credentials are configured.
+// Routes success/duplicate rows to data/sync-log.csv, errors to data/sync-error-log.csv,
+// and manual-review rows to data/sync-review-log.csv. Also logs everything to Google Sheets
+// once credentials are configured.
 async function logRow(row) {
-  csvLogger.logRow(row);
+  if (row.status === 'error') {
+    csvLogger.logErrorRow(row);
+  } else if (row.status === 'manual_review') {
+    csvLogger.logReviewRow(row);
+  } else {
+    csvLogger.logRow(row);
+  }
+
   if (sheetsConfigured()) {
     await sheetsLogger.logRow(row);
   }
