@@ -51,7 +51,8 @@ async function voidOriginalInXeroA(invoice, fullInvoice, { dryRun, log, num }) {
     return '';
   }
 
-  const today = new Date().toISOString().split('T')[0];
+  // Melbourne date, not UTC — before 10/11am local the UTC date is still yesterday
+  const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Australia/Melbourne' });
 
   if (dryRun) {
     log(`  [DRY RUN] Would add reference note to Xero A invoice`);
