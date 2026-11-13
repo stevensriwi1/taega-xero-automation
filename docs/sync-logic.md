@@ -15,10 +15,12 @@ Xero A (CBD)
 ## Step 1: Fetch Invoices from Xero A
 
 ```
-GET /Invoices?page=1&where=Date>=DateTime(YYYY,MM,DD)&Status="AUTHORISED OR PAID"
+GET /Invoices?page=1&where=Type=="ACCREC" AND Date>=DateTime(YYYY,MM,DD)&Status="AUTHORISED OR PAID"
 ```
 
 **Important:** `&page=1` is required — without it, Xero omits line item details.
+
+Only sales invoices (`ACCREC`) are fetched. Supplier bills (`ACCPAY`) in Xero A are ignored, even if a line mentions Richmond.
 
 Date filter = timestamp from `data/last-run.json`.
 If no last-run file exists → use 7 days ago.

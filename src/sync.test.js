@@ -202,3 +202,18 @@ test('does not re-void an original that is already VOIDED in Xero A', async () =
 
   expect(voidCalls(authorisedInvoice.InvoiceID)).toHaveLength(0);
 });
+
+test('fetches only sales invoices (ACCREC) from Xero A, never bills', async () => {
+  xeroRequest.mockImplementation(async (account, method, path) => {
+    if (account === 'A' && method === 'GET' && path.startsWith('Invoices?')) {
+      return { Invoices: [] };
+    }
+    throw new Error(`Unexpected xeroRequest call: ${account} ${method} ${path}`);
+  });
+
+  await runSync({ log: () => {} });
+
+  const [, , fetchPath] = xeroRequest.mock.calls.find(([a, m]) => a === 'A' && m === 'GET');
+  const where = decodeURIComponent(new URLSearchParams(fetchPath.split('?')[1]).get('where'));
+  expect(where).toMatch(/^Type=="ACCREC" AND Date>=DateTime\(/);
+});

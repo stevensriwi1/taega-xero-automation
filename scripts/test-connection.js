@@ -3,6 +3,7 @@
 require('dotenv').config({ path: require('path').join(__dirname, '..', '.env') });
 const axios = require('axios');
 const { getAccessToken, xeroRequest } = require('../src/xero-client');
+const { EXPECTED, isExpectedTenant } = require('../src/tenant-rules');
 
 async function checkAccount(account, label) {
   console.log(`\n── Xero ${account} (${label}) ──`);
@@ -20,6 +21,10 @@ async function checkAccount(account, label) {
     if (!matched) {
       const found = orgs.map(o => `${o.tenantName} (${o.tenantId})`).join(', ') || 'none';
       console.error(`  ✗ Tenant ID mismatch. .env has: ${process.env[`XERO_${account}_TENANT_ID`]}, connected: ${found}`);
+      return false;
+    }
+    if (!isExpectedTenant(account, matched.tenantName)) {
+      console.error(`  ✗ Wrong org: Xero ${account} is "${matched.tenantName}" but must be ${EXPECTED[account].label}. Tenant IDs are swapped — re-run npm run setup.`);
       return false;
     }
     console.log(`  ✓ Connected to: ${matched.tenantName}`);

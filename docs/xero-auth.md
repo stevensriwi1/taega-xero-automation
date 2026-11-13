@@ -215,4 +215,22 @@ API request as the `Xero-tenant-id` header. It is fetched after initial auth via
 GET https://api.xero.com/connections
 ```
 
-Returns an array — pick the one matching the org name.
+Returns an array of every org the app can reach. **Both TAEGA apps are authorised
+for both orgs**, so a wrong pick still "works" and nothing in Xero catches it.
+
+The org is therefore chosen and checked by name, never by hand
+([src/tenant-rules.js](../src/tenant-rules.js)):
+
+- **Xero A** must be the org whose name does *not* contain "Richmond" (TAEGA Pty Ltd)
+- **Xero B** must be the org whose name contains "Richmond" (TAEGA Richmond Pty Ltd)
+
+`npm run setup` picks the org with this rule and aborts if it isn't clear-cut.
+`npm run test-connection` and every sync check it again before doing anything.
+
+### Incident, 2026-11-14
+
+`XERO_A_TENANT_ID` and `XERO_B_TENANT_ID` had been swapped on one machine, most
+likely by typing the wrong number at the old "Multiple organisations found" prompt
+in setup. The sync then ran Richmond → CBD: it voided 40 Richmond sales invoices
+(#16246–16388, already moved there correctly on 19 Oct) and 2 Richmond supplier
+bills, and created a bogus sales invoice in CBD. The guard above was added afterwards.

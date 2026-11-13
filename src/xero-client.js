@@ -1,6 +1,7 @@
 'use strict';
 
 const axios = require('axios');
+const { EXPECTED, isExpectedTenant } = require('./tenant-rules');
 const fs = require('fs');
 const path = require('path');
 
@@ -209,4 +210,30 @@ async function xeroRequest(account, method, path, body = null) {
   }
 }
 
-module.exports = { xeroRequest, getAccessToken, setLogger, rateLimitWaitMs };
+// Refuse to run if the tenant IDs are swapped. Both Xero apps are authorised for
+// both orgs, so a swapped .env "works" — and syncs Richmond back into CBD,
+// voiding Richmond's invoices. This happened on 2026-11-14. Uses the
+// /connections endpoint, which does not count against the per-org daily limit.
+async function verifyTenants() {
+  for (const account of ['A', 'B']) {
+    const tenantId = process.env[`XERO_${account}_TENANT_ID`];
+    const token = await getAccessToken(account);
+    const resp = await axios.get('https://api.xero.com/connections', {
+      headers: { Authorization: `Bearer ${token}` },
+      timeout: TIMEOUT_MS,
+    });
+    const conn = (resp.data || []).find(c => c.tenantId === tenantId);
+    if (!conn) {
+      throw new Error(`XERO_${account}_TENANT_ID (${tenantId}) is not connected to the Xero ${account} app`);
+    }
+    if (!isExpectedTenant(account, conn.tenantName)) {
+      throw new Error(
+        `XERO_${account}_TENANT_ID points at "${conn.tenantName}" — Xero ${account} must be ` +
+        `${EXPECTED[account].label}. ` +
+        'The tenant IDs in .env are probably swapped. Sync aborted before any changes.'
+      );
+    }
+  }
+}
+
+module.exports = { xeroRequest, getAccessToken, setLogger, rateLimitWaitMs, verifyTenants };

@@ -182,3 +182,34 @@ describe('5xx gateway errors', () => {
     expect(axios).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('verifyTenants', () => {
+  const CBD = { tenantId: 'cbd-id', tenantName: 'TAEGA Pty Ltd' };
+  const RICH = { tenantId: 'rich-id', tenantName: 'TAEGA Richmond Pty Ltd' };
+
+  async function load(aTenant, bTenant) {
+    process.env.XERO_A_TENANT_ID = aTenant;
+    process.env.XERO_B_TENANT_ID = bTenant;
+    axios.post.mockResolvedValue({ data: { access_token: 'tok', expires_in: 1800 } });
+    process.env.XERO_B_CLIENT_ID = 'id';
+    process.env.XERO_B_CLIENT_SECRET = 'secret';
+    process.env.XERO_B_REFRESH_TOKEN = 'refresh';
+    axios.get.mockResolvedValue({ data: [CBD, RICH] });
+    return require('./xero-client');
+  }
+
+  test('passes when A is CBD and B is Richmond', async () => {
+    const client = await load('cbd-id', 'rich-id');
+    await expect(client.verifyTenants()).resolves.toBeUndefined();
+  });
+
+  test('aborts when the tenant IDs are swapped', async () => {
+    const client = await load('rich-id', 'cbd-id');
+    await expect(client.verifyTenants()).rejects.toThrow(/probably swapped/);
+  });
+
+  test('aborts when a tenant ID is not connected', async () => {
+    const client = await load('cbd-id', 'unknown-id');
+    await expect(client.verifyTenants()).rejects.toThrow(/not connected/);
+  });
+});

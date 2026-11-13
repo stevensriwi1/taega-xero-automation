@@ -7,6 +7,7 @@ const fs = require('fs');
 const path = require('path');
 const { exec } = require('child_process');
 const axios = require('axios');
+const { pickTenant } = require('../src/tenant-rules');
 
 require('dotenv').config({ path: path.join(__dirname, '..', '.env') });
 
@@ -62,19 +63,14 @@ async function exchangeCode(code, clientId, clientSecret) {
   return resp.data;
 }
 
-async function getTenantId(accessToken) {
+// Chooses the org automatically by name — never by a typed number, which is how
+// the A/B tenant IDs got swapped before. Aborts if the right org isn't clear-cut.
+async function getTenant(account, accessToken) {
   const resp = await axios.get('https://api.xero.com/connections', {
     headers: { Authorization: `Bearer ${accessToken}` },
   });
-  const orgs = resp.data;
-  if (!orgs.length) throw new Error('No Xero organisations connected to this app');
-  if (orgs.length === 1) return orgs[0].tenantId;
-
-  console.log('\n  Multiple organisations found:');
-  orgs.forEach((o, i) => console.log(`    ${i + 1}. ${o.tenantName}`));
-  const idx = parseInt(await ask('  Enter number: '), 10) - 1;
-  if (idx < 0 || idx >= orgs.length) throw new Error('Invalid selection');
-  return orgs[idx].tenantId;
+  if (!resp.data.length) throw new Error('No Xero organisations connected to this app');
+  return pickTenant(account, resp.data);
 }
 
 function updateEnvFile(updates) {
@@ -130,8 +126,9 @@ async function setupAccount(account, label) {
   const tokens = await exchangeCode(code, clientId, clientSecret);
   console.log(' ✓ Tokens obtained');
 
-  const tenantId = await getTenantId(tokens.access_token);
-  console.log(` ✓ Tenant ID: ${tenantId}`);
+  const tenant = await getTenant(account, tokens.access_token);
+  const tenantId = tenant.tenantId;
+  console.log(` ✓ Xero ${account} org: ${tenant.tenantName} (${tenantId})`);
 
   updateEnvFile({
     [`XERO_${account}_CLIENT_ID`]: clientId,

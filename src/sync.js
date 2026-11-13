@@ -2,7 +2,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { xeroRequest, setLogger } = require('./xero-client');
+const { xeroRequest, setLogger, verifyTenants } = require('./xero-client');
 const { isRichmondInvoice, mapLineItems } = require('./invoice-processor');
 const { findOrCreateContact } = require('./contact-sync');
 const { copyPayments, deletePayments } = require('./payment-sync');
@@ -85,11 +85,13 @@ async function runSync({ dryRun = false, log = console.log, shouldCancel = () =>
   // letting the UI sit silent and look frozen.
   setLogger(log);
   log(`${tag}Starting sync...`);
+  await verifyTenants();
 
   const since = getLastRunDate();
   log(`Fetching invoices from Xero A since ${since.toISOString().split('T')[0]}...`);
 
-  const where = encodeURIComponent(`Date>=${xeroDateFilter(since)}`);
+  // Sales invoices only — bills (ACCPAY) are never moved to Xero B
+  const where = encodeURIComponent(`Type=="ACCREC" AND Date>=${xeroDateFilter(since)}`);
   const invoices = [];
   let page = 1;
   let cancelled = false;
