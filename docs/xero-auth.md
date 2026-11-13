@@ -234,3 +234,8 @@ likely by typing the wrong number at the old "Multiple organisations found" prom
 in setup. The sync then ran Richmond → CBD: it voided 40 Richmond sales invoices
 (#16246–16388, already moved there correctly on 19 Oct) and 2 Richmond supplier
 bills, and created a bogus sales invoice in CBD. The guard above was added afterwards.
+
+Repaired the same day: the 40 sales invoices were re-created in Richmond as
+`<number>-R` (Xero won't reuse a voided number), with their payments; the 2 bills
+were re-created with their payments; the bogus CBD invoice was voided. All carry
+the Reference "Restored 2026-11-14 (voided in error by swapped sync)".
